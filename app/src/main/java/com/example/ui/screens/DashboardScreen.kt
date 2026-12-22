@@ -1468,14 +1468,15 @@ fun WorkoutTrackerPane(
         "Evening Pull" -> {
             val list = mutableListOf<String>()
             val totalRounds = 3 + progression.setsModifier
-            list.add("--- PULL & CORE PROTOCOL: ${totalRounds} ROUNDS ---")
+            list.add("--- EVENING CORE PROTOCOL: ${totalRounds} ROUNDS ---")
             for (i in 1..totalRounds) {
                 list.add("Round $i of ${totalRounds}")
-                list.add("Reverse crunch — ${12 + progression.repsModifier} reps")
-                list.add("Dead bug — ${10 + progression.repsModifier} each side")
-                list.add("Plank — ${45 + 5 * progression.repsModifier} sec")
-                list.add("Side plank — ${30 + 5 * progression.repsModifier} sec each side")
-                list.add("Mountain climbers — ${30 + 5 * progression.repsModifier} total")
+                list.add("Reverse Crunch — ${12 + progression.repsModifier} reps")
+                list.add("Bicycle Crunches — ${12 + progression.repsModifier} each side")
+                list.add("Leg Raises — ${10 + progression.repsModifier} reps")
+                list.add("Side Plank Hip Dips — ${10 + progression.repsModifier} each side")
+                list.add("Hollow Body Hold — ${30 + 5 * progression.repsModifier} sec")
+                list.add("Mountain Climbers — ${30 + 5 * progression.repsModifier} sec")
             }
             list.add("Cooldown stretch (Cobra/Child's pose) — 2 min")
             list

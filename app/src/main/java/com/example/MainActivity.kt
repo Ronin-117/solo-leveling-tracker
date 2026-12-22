@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
         
         // Initialize Database, Dao, and Repository
         val database = WorkoutDatabase.getDatabase(this)
-        val repository = WorkoutRepository(database.workoutDao())
+        val repository = WorkoutRepository(database.workoutDao(), applicationContext)
         
         // Instantiate ViewModel using the factory
         val viewModel: WorkoutViewModel by viewModels {

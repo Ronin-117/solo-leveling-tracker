@@ -16,8 +16,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
@@ -75,13 +78,9 @@ fun EditWorkoutRoutineScreen(
     var editDialogValue by remember { mutableStateOf("") }
     var editDialogType by remember { mutableStateOf("reps") } // "reps" or "sets"
 
-    // Add new exercise dialog state
+    // Full add/edit exercise dialog state
     var showAddExerciseDialog by remember { mutableStateOf(false) }
-    var newExerciseName by remember { mutableStateOf("") }
-    var newExerciseReps by remember { mutableStateOf("12") }
-    var newExerciseUnit by remember { mutableStateOf("reps") }
-    var newExerciseSets by remember { mutableIntStateOf(3) }
-    var newExerciseIsFinisher by remember { mutableStateOf(false) }
+    var editingFullExerciseIndex by remember { mutableStateOf<Int?>(null) }
 
     if (currentPlan == null) {
         Box(
@@ -170,7 +169,7 @@ fun EditWorkoutRoutineScreen(
                     "morning_core" to "Morning Core",
                     "evening_push" to "Push Day",
                     "evening_legs" to "Legs Day",
-                    "evening_pull" to "Pull Day",
+                    "evening_pull" to "Pull / Core",
                     "sunday_walk" to "Sunday Walk"
                 )
 
@@ -439,14 +438,14 @@ fun EditWorkoutRoutineScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "EXERCISE REPS & TIMERS (${editableExercises.size} MOVEMENTS):",
+                        text = "EXERCISES (${editableExercises.size} MOVEMENTS):",
                         color = NeonCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = "TAP +/- TO ADJUST",
+                        text = "TAP NAME OR PENCIL TO EDIT",
                         color = TextGray,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace
@@ -454,10 +453,12 @@ fun EditWorkoutRoutineScreen(
                 }
             }
 
-            // 2. Rep Count of each exercise in that batch (important)
+            // 2. Full Exercise Controls (reorder, edit, unit toggle, count, sets, delete)
             itemsIndexed(editableExercises) { index, exercise ->
                 val isSec = exercise.repUnit == "sec"
                 val stepSize = if (isSec) 5 else 1
+                val role = exercise.detectRole()
+                val isEachSideEx = exercise.isBilateral()
 
                 Card(
                     modifier = Modifier
@@ -472,77 +473,174 @@ fun EditWorkoutRoutineScreen(
                             .fillMaxWidth()
                             .padding(12.dp)
                     ) {
-                        // Title & Tags Row
+                        // Title & Action Icons Row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "${index + 1}. ${exercise.name.uppercase()}",
-                                color = TextWhite,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            Spacer(modifier = Modifier.width(6.dp))
-
-                            val tagText = when {
-                                exercise.isFinisher -> "FINISHER"
-                                exercise.baseSets == 1 -> "WARMUP"
-                                else -> "CIRCUIT"
-                            }
-                            val tagColor = when {
-                                exercise.isFinisher -> Color.Red
-                                exercise.baseSets == 1 -> LightCyan
-                                else -> NeonCyan
-                            }
-
-                            Box(
+                            Column(
                                 modifier = Modifier
-                                    .border(1.dp, tagColor.copy(alpha = 0.5f), shape = RoundedCornerShape(2.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .weight(1f)
+                                    .clickable { editingFullExerciseIndex = index }
+                                    .testTag("exercise_title_$index")
                             ) {
                                 Text(
-                                    text = tagText,
-                                    color = tagColor,
-                                    fontSize = 8.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold
+                                    text = "${index + 1}. ${exercise.name.uppercase()}",
+                                    color = TextWhite,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
                                 )
+
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val tagColor = when (role) {
+                                        ExerciseRole.FINISHER -> Color.Red
+                                        ExerciseRole.WARMUP, ExerciseRole.COOLDOWN -> LightCyan
+                                        ExerciseRole.CIRCUIT -> NeonCyan
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .border(1.dp, tagColor.copy(alpha = 0.5f), shape = RoundedCornerShape(2.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = role.label,
+                                            color = tagColor,
+                                            fontSize = 8.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+
+                                    if (isEachSideEx) {
+                                        Box(
+                                            modifier = Modifier
+                                                .border(1.dp, MutedCyan, shape = RoundedCornerShape(2.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "EACH SIDE",
+                                                color = NeonCyan,
+                                                fontSize = 8.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        if (index > 0) {
+                                            editableExercises = editableExercises.toMutableList().also {
+                                                val moved = it.removeAt(index)
+                                                it.add(index - 1, moved)
+                                            }
+                                        }
+                                    },
+                                    enabled = index > 0,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(32.dp)
+                                        .testTag("button_move_up_$index")
+                                ) {
+                                    Icon(
+                                        Icons.Default.ArrowUpward,
+                                        contentDescription = "Move exercise up",
+                                        tint = if (index > 0) TextGray else BorderGray,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
 
-                            IconButton(
-                                onClick = {
-                                    editableExercises = editableExercises.filterIndexed { i, _ -> i != index }
-                                },
-                                modifier = Modifier.size(24.dp).testTag("button_delete_exercise_$index")
-                            ) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "Delete Exercise",
-                                    tint = Color.Red.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                IconButton(
+                                    onClick = {
+                                        if (index < editableExercises.lastIndex) {
+                                            editableExercises = editableExercises.toMutableList().also {
+                                                val moved = it.removeAt(index)
+                                                it.add(index + 1, moved)
+                                            }
+                                        }
+                                    },
+                                    enabled = index < editableExercises.lastIndex,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(32.dp)
+                                        .testTag("button_move_down_$index")
+                                ) {
+                                    Icon(
+                                        Icons.Default.ArrowDownward,
+                                        contentDescription = "Move exercise down",
+                                        tint = if (index < editableExercises.lastIndex) TextGray else BorderGray,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { editingFullExerciseIndex = index },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(32.dp)
+                                        .testTag("button_edit_exercise_$index")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Edit Exercise",
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        editableExercises = editableExercises.filterIndexed { i, _ -> i != index }
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(32.dp)
+                                        .testTag("button_delete_exercise_$index")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Delete Exercise",
+                                        tint = Color.Red.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Rep Count / Timer Stepper (Important)
+                        // Rep Count / Timer Stepper + inline unit toggle
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        val nextUnit = if (isSec) "reps" else "sec"
+                                        editableExercises = editableExercises.toMutableList().also {
+                                            it[index] = exercise.copy(repUnit = nextUnit)
+                                        }
+                                    }
+                                    .testTag("button_toggle_unit_$index")
+                            ) {
                                 Icon(
                                     imageVector = if (isSec) Icons.Default.Timer else Icons.Default.FitnessCenter,
-                                    contentDescription = null,
+                                    contentDescription = "Toggle reps or seconds",
                                     tint = NeonCyan,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -556,7 +654,7 @@ fun EditWorkoutRoutineScreen(
                                         fontFamily = FontFamily.Monospace
                                     )
                                     Text(
-                                        text = if (isSec) "Seconds per set" else "Reps per set",
+                                        text = if (isSec) "Tap to switch to reps" else "Tap to switch to sec",
                                         color = TextGray,
                                         fontSize = 8.sp,
                                         fontFamily = FontFamily.Monospace
@@ -569,7 +667,7 @@ fun EditWorkoutRoutineScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                // -5 for seconds or quick -5 for reps if high
+                                // -5 for reps if high or -15 for seconds
                                 if (isSec || exercise.baseReps > 10) {
                                     OutlinedButton(
                                         onClick = {
@@ -661,7 +759,7 @@ fun EditWorkoutRoutineScreen(
                                     Icon(Icons.Default.Add, contentDescription = "Plus", modifier = Modifier.size(14.dp))
                                 }
 
-                                // +5 for seconds or quick +5 for reps
+                                // +5 for reps or +15 for seconds
                                 if (isSec || exercise.baseReps >= 5) {
                                     OutlinedButton(
                                         onClick = {
@@ -687,76 +785,82 @@ fun EditWorkoutRoutineScreen(
                             }
                         }
 
-                        // Exercise Sets Stepper (For warmups or finishers)
-                        if (exercise.isFinisher || exercise.baseSets > 1) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                        // Exercise Sets Stepper (available for every exercise)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when (role) {
+                                    ExerciseRole.FINISHER -> "FINISHER SETS:"
+                                    ExerciseRole.COOLDOWN -> "COOLDOWN SETS:"
+                                    else -> "EXERCISE SETS:"
+                                },
+                                color = TextGray,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (exercise.baseSets > 1) {
+                                            editableExercises = editableExercises.toMutableList().also {
+                                                it[index] = exercise.copy(baseSets = exercise.baseSets - 1)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .testTag("button_dec_set_$index"),
+                                    border = BorderStroke(1.dp, if (exercise.baseSets > 1) BorderCyan else BorderGray),
+                                    contentPadding = PaddingValues(0.dp),
+                                    shape = RoundedCornerShape(2.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = BorderCyan
+                                    ),
+                                    enabled = exercise.baseSets > 1
+                                ) {
+                                    Icon(Icons.Default.Remove, contentDescription = "Dec Set", modifier = Modifier.size(12.dp))
+                                }
+
                                 Text(
-                                    text = if (exercise.isFinisher) "FINISHER SETS:" else "EXERCISE SETS:",
-                                    color = TextGray,
-                                    fontSize = 9.sp,
-                                    fontFamily = FontFamily.Monospace
+                                    text = "${exercise.baseSets} ${if (exercise.baseSets == 1) "SET" else "SETS"}",
+                                    color = TextWhite,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
                                 )
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                OutlinedButton(
+                                    onClick = {
+                                        if (exercise.baseSets < 10) {
+                                            editableExercises = editableExercises.toMutableList().also {
+                                                it[index] = exercise.copy(baseSets = exercise.baseSets + 1)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .testTag("button_inc_set_$index"),
+                                    border = BorderStroke(1.dp, if (exercise.baseSets < 10) BorderCyan else BorderGray),
+                                    contentPadding = PaddingValues(0.dp),
+                                    shape = RoundedCornerShape(2.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = BorderCyan
+                                    ),
+                                    enabled = exercise.baseSets < 10
                                 ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (exercise.baseSets > 1) {
-                                                editableExercises = editableExercises.toMutableList().also {
-                                                    it[index] = exercise.copy(baseSets = exercise.baseSets - 1)
-                                                }
-                                            }
-                                        },
-                                        modifier = Modifier.size(24.dp),
-                                        border = BorderStroke(1.dp, if (exercise.baseSets > 1) BorderCyan else BorderGray),
-                                        contentPadding = PaddingValues(0.dp),
-                                        shape = RoundedCornerShape(2.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = Color.Transparent,
-                                            contentColor = BorderCyan
-                                        ),
-                                        enabled = exercise.baseSets > 1
-                                    ) {
-                                        Icon(Icons.Default.Remove, contentDescription = "Dec Set", modifier = Modifier.size(12.dp))
-                                    }
-
-                                    Text(
-                                        text = "${exercise.baseSets} SETS",
-                                        color = TextWhite,
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.padding(horizontal = 4.dp)
-                                    )
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (exercise.baseSets < 10) {
-                                                editableExercises = editableExercises.toMutableList().also {
-                                                    it[index] = exercise.copy(baseSets = exercise.baseSets + 1)
-                                                }
-                                            }
-                                        },
-                                        modifier = Modifier.size(24.dp),
-                                        border = BorderStroke(1.dp, if (exercise.baseSets < 10) BorderCyan else BorderGray),
-                                        contentPadding = PaddingValues(0.dp),
-                                        shape = RoundedCornerShape(2.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = Color.Transparent,
-                                            contentColor = BorderCyan
-                                        ),
-                                        enabled = exercise.baseSets < 10
-                                    ) {
-                                        Icon(Icons.Default.Add, contentDescription = "Inc Set", modifier = Modifier.size(12.dp))
-                                    }
+                                    Icon(Icons.Default.Add, contentDescription = "Inc Set", modifier = Modifier.size(12.dp))
                                 }
                             }
                         }
@@ -767,11 +871,6 @@ fun EditWorkoutRoutineScreen(
             item {
                 OutlinedButton(
                     onClick = {
-                        newExerciseName = ""
-                        newExerciseReps = "12"
-                        newExerciseUnit = "reps"
-                        newExerciseSets = 3
-                        newExerciseIsFinisher = false
                         showAddExerciseDialog = true
                     },
                     modifier = Modifier
@@ -875,143 +974,36 @@ fun EditWorkoutRoutineScreen(
         }
     }
 
+    editingFullExerciseIndex?.let { idx ->
+        val ex = editableExercises.getOrNull(idx)
+        if (ex != null) {
+            ExerciseEditorDialog(
+                title = "EDIT EXERCISE",
+                confirmLabel = "UPDATE",
+                initialExercise = ex,
+                defaultCircuitSets = batchRounds.coerceAtLeast(2),
+                onConfirm = { updated ->
+                    editableExercises = editableExercises.toMutableList().also {
+                        it[idx] = updated
+                    }
+                    editingFullExerciseIndex = null
+                },
+                onDismiss = { editingFullExerciseIndex = null }
+            )
+        }
+    }
+
     if (showAddExerciseDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddExerciseDialog = false },
-            containerColor = PitchBlack,
-            tonalElevation = 6.dp,
-            modifier = Modifier.border(1.dp, NeonCyan),
-            title = {
-                Text(
-                    text = "ADD NEW EXERCISE",
-                    color = NeonCyan,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
+        ExerciseEditorDialog(
+            title = "ADD NEW EXERCISE",
+            confirmLabel = "ADD EXERCISE",
+            initialExercise = null,
+            defaultCircuitSets = batchRounds.coerceAtLeast(2),
+            onConfirm = { newExercise ->
+                editableExercises = editableExercises + newExercise
+                showAddExerciseDialog = false
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Exercise Name:", color = TextWhite, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                    OutlinedTextField(
-                        value = newExerciseName,
-                        onValueChange = { newExerciseName = it },
-                        singleLine = true,
-                        placeholder = { Text("e.g. Reverse crunch", color = TextGray) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = NeonCyan,
-                            unfocusedBorderColor = BorderGray,
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
-                            cursorColor = NeonCyan
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Target Count:", color = TextWhite, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                            OutlinedTextField(
-                                value = newExerciseReps,
-                                onValueChange = { newExerciseReps = it.filter { ch -> ch.isDigit() } },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = NeonCyan,
-                                    unfocusedBorderColor = BorderGray,
-                                    focusedTextColor = TextWhite,
-                                    unfocusedTextColor = TextWhite,
-                                    cursorColor = NeonCyan
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        Column {
-                            Text("Unit:", color = TextWhite, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Button(
-                                    onClick = { newExerciseUnit = "reps" },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (newExerciseUnit == "reps") NeonCyan else DarkGrey,
-                                        contentColor = if (newExerciseUnit == "reps") PitchBlack else TextWhite
-                                    ),
-                                    shape = RoundedCornerShape(2.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text("REPS", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                                }
-                                Button(
-                                    onClick = { newExerciseUnit = "sec" },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (newExerciseUnit == "sec") NeonCyan else DarkGrey,
-                                        contentColor = if (newExerciseUnit == "sec") PitchBlack else TextWhite
-                                    ),
-                                    shape = RoundedCornerShape(2.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text("SEC", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Base Sets: $newExerciseSets", color = TextWhite, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            OutlinedButton(
-                                onClick = { newExerciseSets = (newExerciseSets - 1).coerceAtLeast(1) },
-                                modifier = Modifier.size(30.dp),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Text("-", color = NeonCyan, fontSize = 14.sp)
-                            }
-                            OutlinedButton(
-                                onClick = { newExerciseSets = (newExerciseSets + 1).coerceAtMost(10) },
-                                modifier = Modifier.size(30.dp),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Text("+", color = NeonCyan, fontSize = 14.sp)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val count = newExerciseReps.toIntOrNull() ?: 12
-                        val name = newExerciseName.trim().ifEmpty { "Custom Exercise" }
-                        editableExercises = editableExercises + ExerciseConfig(
-                            name = name,
-                            baseReps = count,
-                            repUnit = newExerciseUnit,
-                            baseSets = newExerciseSets,
-                            isFinisher = newExerciseIsFinisher
-                        )
-                        showAddExerciseDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = PitchBlack),
-                    shape = RoundedCornerShape(2.dp)
-                ) {
-                    Text("ADD EXERCISE", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddExerciseDialog = false }) {
-                    Text("CANCEL", color = TextGray, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                }
-            }
+            onDismiss = { showAddExerciseDialog = false }
         )
     }
 }

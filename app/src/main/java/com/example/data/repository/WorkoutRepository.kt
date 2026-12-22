@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.content.Context
 import com.example.data.local.WorkoutDao
 import com.example.data.model.ProgressionStateEntity
 import com.example.data.model.UserEntity
@@ -8,7 +9,10 @@ import com.example.data.model.WorkoutPlanEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 
-class WorkoutRepository(private val workoutDao: WorkoutDao) {
+class WorkoutRepository(
+    private val workoutDao: WorkoutDao,
+    private val appContext: Context? = null
+) {
 
     val activeUserFlow: Flow<UserEntity?> = workoutDao.getActiveUserFlow()
     val progressionStateFlow: Flow<ProgressionStateEntity?> = workoutDao.getProgressionStateFlow()
@@ -16,6 +20,8 @@ class WorkoutRepository(private val workoutDao: WorkoutDao) {
     val allWorkoutPlansFlow: Flow<List<WorkoutPlanEntity>> = workoutDao.getAllWorkoutPlansFlow()
 
     suspend fun initializeStateIfNeeded() {
+        val prefs = appContext?.getSharedPreferences(MIGRATION_PREFS, Context.MODE_PRIVATE)
+
         val existing = workoutDao.getProgressionState()
         if (existing == null) {
             workoutDao.insertProgressionState(ProgressionStateEntity())
@@ -27,34 +33,67 @@ class WorkoutRepository(private val workoutDao: WorkoutDao) {
             workoutDao.insertUser(UserEntity(username = "user", passwordHash = "password", isLoggedIn = false))
         }
 
-        // Prepopulate default workout plans if empty, or ensure routines are updated to correct protocols
+        val defaults = getDefaultWorkoutPlans()
+
+        // Prepopulate default workout plans if empty, or run one-time safe plan updates without wiping logs/progress
         val existingPlans = workoutDao.getAllWorkoutPlans()
         if (existingPlans.isEmpty()) {
-            workoutDao.insertWorkoutPlans(getDefaultWorkoutPlans())
+            workoutDao.insertWorkoutPlans(defaults)
+            prefs?.edit()
+                ?.putBoolean(KEY_MORNING_CORE_RESTORED, true)
+                ?.putBoolean(KEY_EVENING_PULL_CORE_V2, true)
+                ?.apply()
         } else {
-            // Restore morning_core to original protocol if it was accidentally changed to have Reverse crunch
+            // One-time restore of morning_core if it was previously overwritten with Reverse crunch
+            val morningCoreRestored = prefs?.getBoolean(KEY_MORNING_CORE_RESTORED, false) ?: false
             val corePlan = workoutDao.getWorkoutPlanById("morning_core")
-            val defaultMorningCore = getDefaultWorkoutPlans().find { it.id == "morning_core" }
-            if (defaultMorningCore != null && (corePlan == null || corePlan.exercisesRaw.contains("Reverse crunch") || !corePlan.exercisesRaw.contains("Bicycle crunches"))) {
+            val defaultMorningCore = defaults.find { it.id == "morning_core" }
+            if (defaultMorningCore != null && corePlan == null) {
                 workoutDao.insertWorkoutPlan(defaultMorningCore)
+            } else if (!morningCoreRestored && defaultMorningCore != null && corePlan != null &&
+                (corePlan.exercisesRaw.contains("Reverse crunch") || !corePlan.exercisesRaw.contains("Bicycle crunches"))
+            ) {
+                workoutDao.insertWorkoutPlan(defaultMorningCore)
+                prefs?.edit()?.putBoolean(KEY_MORNING_CORE_RESTORED, true)?.apply()
+            } else if (prefs != null && !morningCoreRestored) {
+                prefs.edit().putBoolean(KEY_MORNING_CORE_RESTORED, true).apply()
             }
 
             // Remove any obsolete daily evening_core routine
             workoutDao.deleteWorkoutPlanById("evening_core")
 
-            // Ensure evening_pull (Wed / Sat) is updated with user's core protocol (WITHOUT Superman Raise)
+            // One-time update of evening_pull (Wed / Sat) to the new default Evening Core protocol
+            // Subsequent user customizations made in the editor are preserved permanently.
+            val eveningPullV2Migrated = prefs?.getBoolean(KEY_EVENING_PULL_CORE_V2, false) ?: false
             val pullPlan = workoutDao.getWorkoutPlanById("evening_pull")
-            val defaultPull = getDefaultWorkoutPlans().find { it.id == "evening_pull" }
-            if (defaultPull != null && (pullPlan == null || pullPlan.exercisesRaw.contains("Superman Raise") || !pullPlan.exercisesRaw.contains("Reverse crunch"))) {
-                workoutDao.insertWorkoutPlan(defaultPull)
+            val defaultPull = defaults.find { it.id == "evening_pull" }
+            if (defaultPull != null) {
+                val shouldMigratePull = if (prefs != null) {
+                    pullPlan == null || !eveningPullV2Migrated
+                } else {
+                    pullPlan == null || isLegacyEveningPull(pullPlan)
+                }
+                if (shouldMigratePull) {
+                    workoutDao.insertWorkoutPlan(defaultPull)
+                }
+                if (prefs != null && !eveningPullV2Migrated) {
+                    prefs.edit().putBoolean(KEY_EVENING_PULL_CORE_V2, true).apply()
+                }
             }
 
-            for (defaultPlan in getDefaultWorkoutPlans()) {
+            for (defaultPlan in defaults) {
                 if (workoutDao.getWorkoutPlanById(defaultPlan.id) == null) {
                     workoutDao.insertWorkoutPlan(defaultPlan)
                 }
             }
         }
+    }
+
+    private fun isLegacyEveningPull(plan: WorkoutPlanEntity): Boolean {
+        val raw = plan.exercisesRaw
+        return raw.contains("Superman Raise", ignoreCase = true) ||
+            raw.contains("Dead bug", ignoreCase = true) ||
+            raw.contains("Mountain climbers (30 total)", ignoreCase = true)
     }
 
     fun getDefaultWorkoutPlans(): List<WorkoutPlanEntity> {
@@ -124,14 +163,15 @@ class WorkoutRepository(private val workoutDao: WorkoutDao) {
                 id = "evening_pull",
                 name = "Evening Pull",
                 category = "evening",
-                description = "Wednesday & Saturday Pull & Core protocol (3 rounds)",
+                description = "Wednesday & Saturday Evening Core protocol (3 rounds)",
                 baseRounds = 3,
                 exercisesRaw = """
-                    Reverse crunch|12|reps|3|false
-                    Dead bug (10 each side)|10|reps|3|false
-                    Plank|45|sec|3|false
-                    Side plank (30 sec each side)|30|sec|3|false
-                    Mountain climbers (30 total)|30|reps|3|false
+                    Reverse Crunch|12|reps|3|false
+                    Bicycle Crunches (each side)|12|reps|3|false
+                    Leg Raises|10|reps|3|false
+                    Side Plank Hip Dips (each side)|10|reps|3|false
+                    Hollow Body Hold|30|sec|3|false
+                    Mountain Climbers|30|sec|3|false
                     Cooldown stretch (Cobra/Child's pose)|120|sec|1|false
                 """.trimIndent()
             ),
@@ -147,6 +187,12 @@ class WorkoutRepository(private val workoutDao: WorkoutDao) {
                 """.trimIndent()
             )
         )
+    }
+
+    companion object {
+        private const val MIGRATION_PREFS = "workout_plan_migrations"
+        private const val KEY_MORNING_CORE_RESTORED = "morning_core_v1_restored"
+        private const val KEY_EVENING_PULL_CORE_V2 = "evening_pull_core_v2_migrated"
     }
 
     suspend fun updateWorkoutPlan(plan: WorkoutPlanEntity) {

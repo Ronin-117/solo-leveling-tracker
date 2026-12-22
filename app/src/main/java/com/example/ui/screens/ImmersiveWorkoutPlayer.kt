@@ -99,12 +99,7 @@ fun ImmersiveWorkoutPlayer(
         val singleSetCircuits = exercises.filter { it.baseSets == 1 && !it.isFinisher && !it.name.contains("cooldown", ignoreCase = true) && !it.name.contains("stretch", ignoreCase = true) && warmups.none { w -> w.name == it.name } }
         val effectiveCircuits = if (circuits.isNotEmpty()) circuits else singleSetCircuits
         
-        val effectiveCircuitSets = when (plan.id) {
-            "morning_core" -> 3 + progression.setsModifier
-            "evening_pull" -> 3 + progression.setsModifier
-            "morning_cardio" -> 5 + progression.setsModifier
-            else -> totalCircuitSets
-        }.coerceAtLeast(1)
+        val effectiveCircuitSets = totalCircuitSets
 
         val finishers = exercises.filter { it.isFinisher }
         val cooldowns = exercises.filter { it.name.contains("cooldown", ignoreCase = true) || it.name.contains("stretch", ignoreCase = true) }
@@ -974,6 +969,22 @@ fun ImmersiveWorkoutPlayer(
                                     fontFamily = FontFamily.Monospace,
                                     modifier = Modifier.padding(top = 10.dp)
                                 )
+                                if (isEachSide) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .border(1.dp, NeonCyan.copy(alpha = 0.6f), RoundedCornerShape(2.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "EACH SIDE",
+                                            color = NeonCyan,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.width(16.dp))
